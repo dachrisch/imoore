@@ -1,4 +1,5 @@
 import express from "express";
+import { rateLimit } from "express-rate-limit";
 import { fileURLToPath } from "url";
 import { dirname, join } from "path";
 import { fetchCaptchaToken, SITE_KEY } from "./src/captchaBridge.js";
@@ -24,8 +25,17 @@ const app = express();
 app.use(express.json({ limit: "2mb" }));
 app.use(express.static(join(__dirname, "public")));
 
+// Credential endpoints are brute-force/DoS targets: cap requests per client.
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 100,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "too many login attempts, try again later" },
+});
+
 // ── Login (SMS OTP) ────────────────────────────────────────────────────────────
-app.post("/api/login/code", async (req, res) => {
+app.post("/api/login/code", loginLimiter, async (req, res) => {
   try {
     const { userName, mobilePhone, areaCode = "86", language = "en_US", codeType = 3 } = req.body || {};
     const phone = userName || mobilePhone;
@@ -58,7 +68,7 @@ app.post("/api/login/code", async (req, res) => {
   }
 });
 
-app.post("/api/login/verify", async (req, res) => {
+app.post("/api/login/verify", loginLimiter, async (req, res) => {
   try {
     const {
       userName,
@@ -89,7 +99,7 @@ app.post("/api/login/verify", async (req, res) => {
 
 // Password login (/app/loginV2) — the fallback when SMS delivery is
 // unavailable. On 010402 the server reports an attempts-left counter in `data`.
-app.post("/api/login/password", async (req, res) => {
+app.post("/api/login/password", loginLimiter, async (req, res) => {
   try {
     const { userName, mobilePhone, password, areaCode = "86", deviceToken = "" } = req.body || {};
     const phone = userName || mobilePhone;
